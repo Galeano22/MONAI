@@ -965,7 +965,12 @@ class CuCIMWSIReader(BaseWSIReader):
         target_res_x, target_res_y = self._compute_mpp_target_res(closest_lvl, closest_lvl_dim, mpp_list, user_mpp)
 
         wsi_arr = cp.array(wsi.read_region((0, 0), level=closest_lvl, size=closest_lvl_dim, num_workers=self.num_workers))
-        closest_lvl_wsi = cucim_resize(wsi_arr, (target_res_x, target_res_y), order=1)
+        closest_lvl_wsi = cucim_resize(
+            wsi_arr,
+            (target_res_x, target_res_y),
+            order=1,
+            preserve_range=True,
+            anti_aliasing=False).astype(cp.uint8)
 
         return closest_lvl_wsi
 
@@ -1210,7 +1215,7 @@ class OpenSlideWSIReader(BaseWSIReader):
         target_res_x, target_res_y = self._compute_mpp_target_res(closest_lvl, closest_lvl_dim, mpp_list, user_mpp)
 
         closest_lvl_wsi = wsi.read_region((0, 0), level=closest_lvl, size=closest_lvl_dim)
-        closest_lvl_wsi = closest_lvl_wsi.resize((target_res_x, target_res_y), pil_image.BILINEAR)
+        closest_lvl_wsi = closest_lvl_wsi.resize((target_res_y, target_res_x), pil_image.BILINEAR)  # row, col order
 
         return closest_lvl_wsi
 
