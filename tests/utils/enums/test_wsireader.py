@@ -447,6 +447,12 @@ def setUpModule():
         hash_val=testing_data_config("images", WSI_GENERIC_TIFF_KEY, "hash_val"),
     )
     download_url_or_skip_test(
+        testing_data_config("images", WSI_GENERIC_TIFF_CORRECT_MPP_KEY, "url"),
+        WSI_GENERIC_TIFF_CORRECT_MPP_PATH,
+        hash_type=testing_data_config("images", WSI_GENERIC_TIFF_CORRECT_MPP_KEY, "hash_type"),
+        hash_val=testing_data_config("images", WSI_GENERIC_TIFF_CORRECT_MPP_KEY, "hash_val"),
+    )
+    download_url_or_skip_test(
         testing_data_config("images", WSI_APERIO_SVS_KEY, "url"),
         WSI_APERIO_SVS_PATH,
         hash_type=testing_data_config("images", WSI_APERIO_SVS_KEY, "hash_type"),
