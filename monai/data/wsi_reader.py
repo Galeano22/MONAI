@@ -477,14 +477,14 @@ class BaseWSIReader(ImageReader):
         upper_bound_y = mpp_closest_lvl_y * (1 + rtol) + atol
 
         # Check if user-provided mpp_x and mpp_y fall within the tolerance intervals for closest level
-        is_within_tolerance_x = (user_mpp_x >= lower_bound_x) & (user_mpp_x <= upper_bound_x)
-        is_within_tolerance_y = (user_mpp_y >= lower_bound_y) & (user_mpp_y <= upper_bound_y)
-        is_within_tolerance = is_within_tolerance_x & is_within_tolerance_y
+        is_within_tolerance_x = (user_mpp_x >= lower_bound_x) and (user_mpp_x <= upper_bound_x)
+        is_within_tolerance_y = (user_mpp_y >= lower_bound_y) and (user_mpp_y <= upper_bound_y)
+        is_within_tolerance = is_within_tolerance_x and is_within_tolerance_y
 
         # If mpp_closest_level < mpp -> closest_level has higher res than img at mpp => downscale from closest_level to mpp
         closest_level_is_bigger_x = mpp_closest_lvl_x < user_mpp_x
         closest_level_is_bigger_y = mpp_closest_lvl_y < user_mpp_y
-        closest_level_is_bigger = closest_level_is_bigger_x & closest_level_is_bigger_y
+        closest_level_is_bigger = closest_level_is_bigger_x and closest_level_is_bigger_y
 
         return is_within_tolerance, closest_level_is_bigger
 
@@ -856,6 +856,8 @@ class CuCIMWSIReader(BaseWSIReader):
 
         else:
             # If both checks fail, increase resolution (i.e., decrement level) and then downsample it.
+            if closest_lvl == 0:
+                closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
             closest_lvl = closest_lvl - 1
             closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
 
