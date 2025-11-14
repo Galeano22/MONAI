@@ -442,6 +442,9 @@ class BaseWSIReader(ImageReader):
             mpp_list: List of MPP values for all levels of the whole slide image.
             mpp: The MPP resolution at which the whole slide image representation should be extracted.
 
+        Returns:
+            Tuple of (target_res_x, target_res_y) representing the target pixel dimensions.
+
         """
         mpp_closest_lvl = mpp_list[closest_lvl]
         mpp_closest_lvl_x, mpp_closest_lvl_y = mpp_closest_lvl
@@ -465,6 +468,10 @@ class BaseWSIReader(ImageReader):
             mpp: The MPP resolution at which the whole slide image representation should be extracted.
             atol: Absolute tolerance for MPP comparison.
             rtol: Relative tolerance for MPP comparison.
+
+        Returns:
+            Tuple of (is_within_tolerance, closest_level_is_bigger) where first element indicates
+            if MPP is within tolerance and second indicates if closest level has higher resolution.
 
         """
         user_mpp_x, user_mpp_y = mpp
@@ -676,6 +683,9 @@ class WSIReader(BaseWSIReader):
             atol: the acceptable absolute tolerance for resolution in micro per pixel.
             rtol: the acceptable relative tolerance for resolution in micro per pixel.
 
+        Returns:
+            Numpy array containing the whole slide image at the requested MPP resolution.
+
         """
         return self.reader.get_wsi_at_mpp(wsi, mpp, atol, rtol)
 
@@ -836,6 +846,9 @@ class CuCIMWSIReader(BaseWSIReader):
             atol: the acceptable absolute tolerance for resolution in micro per pixel.
             rtol: the acceptable relative tolerance for resolution in micro per pixel.
 
+        Returns:
+            Cupy array containing the whole slide image at the requested MPP resolution.
+
         """
         cp, _ = optional_import("cupy")
 
@@ -858,8 +871,9 @@ class CuCIMWSIReader(BaseWSIReader):
             # If both checks fail, increase resolution (i.e., decrement level) and then downsample it.
             if closest_lvl == 0:
                 closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
-            closest_lvl = closest_lvl - 1
-            closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
+            else:
+                closest_lvl = closest_lvl - 1
+                closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
 
         wsi_arr = cp.asnumpy(closest_lvl_wsi)
         return wsi_arr
@@ -957,6 +971,9 @@ class CuCIMWSIReader(BaseWSIReader):
             user_mpp: the resolution in microns per pixel at which the whole slide image representation should be extracted.
             closest_lvl: the wsi level that is closest to the user-provided mpp resolution.
             mpp_list: list of mpp values for all levels of a whole slide image.
+
+        Returns:
+            Resized cupy image array at the target MPP resolution.
 
         """
         cucim_resize, _ = optional_import("cucim.skimage.transform", name="resize")
@@ -1104,6 +1121,9 @@ class OpenSlideWSIReader(BaseWSIReader):
             atol: the acceptable absolute tolerance for resolution in micro per pixel.
             rtol: the acceptable relative tolerance for resolution in micro per pixel.
 
+        Returns:
+            Numpy array containing the whole slide image at the requested MPP resolution.
+
         """
 
         mpp_list = [self.get_mpp(wsi, lvl) for lvl in range(wsi.level_count)]
@@ -1123,8 +1143,11 @@ class OpenSlideWSIReader(BaseWSIReader):
 
         else:
             # If both checks fail, increase resolution (i.e., decrement level) and then downsample it.
-            closest_lvl = closest_lvl - 1
-            closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
+            if closest_lvl == 0:
+                closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
+            else:
+                closest_lvl = closest_lvl - 1
+                closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
 
         wsi_arr = np.array(closest_lvl_wsi)
         return wsi_arr
@@ -1208,6 +1231,9 @@ class OpenSlideWSIReader(BaseWSIReader):
             user_mpp: the resolution in microns per pixel at which the whole slide image representation should be extracted.
             closest_lvl: the wsi level that is closest to the user-provided mpp resolution.
             mpp_list: list of mpp values for all levels of a whole slide image.
+
+        Returns:
+            PIL Image object resized to the target MPP resolution.
 
         """
         pil_image, _ = optional_import("PIL", name="Image")
@@ -1341,6 +1367,9 @@ class TiffFileWSIReader(BaseWSIReader):
             atol: the acceptable absolute tolerance for resolution in micro per pixel.
             rtol: the acceptable relative tolerance for resolution in micro per pixel.
 
+        Returns:
+            Numpy array containing the whole slide image at the requested MPP resolution.
+
         """
 
         mpp_list = [self.get_mpp(wsi, lvl) for lvl in range(len(wsi.pages))]  # Fails for some Tifffiles
@@ -1358,8 +1387,11 @@ class TiffFileWSIReader(BaseWSIReader):
 
         else:
             # If both checks fail, increase resolution (i.e., decrement level) and then downsample it.
-            closest_lvl = closest_lvl - 1
-            closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
+            if closest_lvl == 0:
+                closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
+            else:
+                closest_lvl = closest_lvl - 1
+                closest_lvl_wsi = self._resize_to_mpp_res(wsi, closest_lvl, mpp_list, mpp)
 
         wsi_arr = np.array(closest_lvl_wsi)
         return wsi_arr
@@ -1450,6 +1482,9 @@ class TiffFileWSIReader(BaseWSIReader):
             user_mpp: the resolution in microns per pixel at which the whole slide image representation should be extracted.
             closest_lvl: the wsi level that is closest to the user-provided mpp resolution.
             mpp_list: list of mpp values for all levels of a whole slide image.
+
+        Returns:
+            PIL Image object resized to the target MPP resolution.
 
         """
         pil_image, _ = optional_import("PIL", name="Image")
