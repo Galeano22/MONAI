@@ -142,7 +142,7 @@ class SoftclDiceLoss(_Loss):
         tsens = (torch.sum(torch.multiply(skel_true, y_pred)[:, 1:, ...]) + self.smooth) / (
             torch.sum(skel_true[:, 1:, ...]) + self.smooth
         )
-        cl_dice: torch.Tensor = 1.0 - 2.0 * (tprec * tsens) / (tprec + tsens)
+        cl_dice: torch.Tensor = 1.0 - 2.0 * (tprec * tsens) / (tprec + tsens + 1e-7)
         return cl_dice
 
 
@@ -179,6 +179,6 @@ class SoftDiceclDiceLoss(_Loss):
         tsens = (torch.sum(torch.multiply(skel_true, y_pred)[:, 1:, ...]) + self.smooth) / (
             torch.sum(skel_true[:, 1:, ...]) + self.smooth
         )
-        cl_dice = 1.0 - 2.0 * (tprec * tsens) / (tprec + tsens)
+        cl_dice = 1.0 - 2.0 * (tprec * tsens) / (tprec + tsens + 1e-7)
         total_loss: torch.Tensor = (1.0 - self.alpha) * dice + self.alpha * cl_dice
         return total_loss
