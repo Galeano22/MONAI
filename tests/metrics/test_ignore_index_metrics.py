@@ -25,7 +25,6 @@ from monai.metrics import (
     SurfaceDiceMetric,
     SurfaceDistanceMetric,
 )
-
 from monai.utils import optional_import
 
 scipy, has_scipy = optional_import("scipy")

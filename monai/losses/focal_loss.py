@@ -174,8 +174,7 @@ class FocalLoss(_Loss):
                     alpha_arg = None
                     # Move the warning INSIDE this block
                     warnings.warn(
-                        "`include_background=False`, scalar `alpha` ignored when using softmax.", 
-                        stacklevel=2
+                        "`include_background=False`, scalar `alpha` ignored when using softmax.", stacklevel=2
                     )
             loss = softmax_focal_loss(input, target, self.gamma, alpha_arg)
         else:
@@ -184,10 +183,29 @@ class FocalLoss(_Loss):
         if mask is not None:
             loss = loss * mask
 
-        if self.class_weight is not None and target.shape[1] != 1:
-            cw = torch.as_tensor(self.class_weight).to(loss)
-            broadcast_dims = [-1] + [1] * len(target.shape[2:])
-            loss = cw.view(broadcast_dims) * loss
+        if self.class_weight is not None:
+            cw = torch.as_tensor(self.class_weight, device=loss.device, dtype=loss.dtype)
+            num_classes = loss.shape[1]
+
+            if cw.ndim > 0:
+                if num_classes == 1:
+                    raise ValueError("Per-class class_weight is not supported for single-channel outputs.")
+                if cw.numel() != num_classes:
+                    raise ValueError(
+                        f"The number of class_weight ({cw.numel()}) must match the number of "
+                        f"output channels ({num_classes})."
+                    )
+                if (cw < 0).any():
+                    raise ValueError("class_weight values must be non-negative.")
+            else:
+                if cw < 0:
+                    raise ValueError("class_weight values must be non-negative.")
+
+            if cw.ndim == 0:
+                loss = loss * cw
+            else:
+                broadcast_shape = [1, num_classes] + [1] * (loss.ndim - 2)
+                loss = loss * cw.view(broadcast_shape)
 
         if self.reduction == LossReduction.SUM.value:
             loss = loss.sum()
@@ -281,7 +299,7 @@ def sigmoid_focal_loss(
                 )
             broadcast_dims = [1, -1] + [1] * len(target.shape[2:])
             alpha_t = alpha_t.view(broadcast_dims)
-            
+
             # Apply per-class weight only to positive samples
             alpha_factor = torch.where(target == 1, alpha_t, torch.ones_like(alpha_t))
 

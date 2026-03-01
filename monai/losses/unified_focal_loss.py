@@ -69,17 +69,13 @@ class AsymmetricFocalTverskyLoss(_Loss):
             raise ValueError(f"ground truth has different shape ({y_true.shape}) from input ({y_pred.shape})")
 
         # Handle ignore_index:
-        # Since the wrapper already zeroed out ignore_index in y_true,
-        # we create the mask where y_true has any valid class (sum across channels > 0)
         mask = torch.ones_like(y_true)
         if self.ignore_index is not None:
-            # We identify valid pixels: where at least one channel is 1
+            # Identify valid pixels: where at least one channel is 1
             spatial_mask = (torch.sum(y_true, dim=1, keepdim=True) > 0).float()
             mask = spatial_mask.expand_as(y_true)
-            # Ensure y_pred is also masked so it doesn't create False Positives in ignored areas
             y_pred = y_pred * mask
 
-        # clip the prediction to avoid NaN
         y_pred = torch.clamp(y_pred, self.epsilon, 1.0 - self.epsilon)
         axis = list(range(2, len(y_pred.shape)))
 
@@ -91,7 +87,7 @@ class AsymmetricFocalTverskyLoss(_Loss):
 
         # Calculate losses separately for each class, enhancing both classes
         back_dice = 1 - dice_class[:, 0]
-        fore_dice = (1 - dice_class[:, 1]) * torch.pow(1 - dice_class[:, 1], -self.gamma)
+        fore_dice = torch.pow(1 - dice_class[:, 1], 1 - self.gamma)
 
         # Average class scores
         loss = torch.stack([back_dice, fore_dice], dim=-1)
@@ -249,9 +245,9 @@ class AsymmetricUnifiedFocalLoss(_Loss):
         if len(y_pred.shape) != 4 and len(y_pred.shape) != 5:
             raise ValueError(f"input shape must be 4 or 5, but got {y_pred.shape}")
 
-        # 2. Transform binary inputs to 2-channel space
+        # Transform binary inputs to 2-channel space
         if y_pred.shape[1] == 1:
-            y_pred = torch.cat([-y_pred, y_pred], dim=1)
+            y_pred = torch.cat([1 - y_pred, y_pred], dim=1)
 
         # Move one_hot conversion OUTSIDE the if y_pred.shape[1] == 1 block
         if self.to_onehot_y:
@@ -264,19 +260,14 @@ class AsymmetricUnifiedFocalLoss(_Loss):
             else:
                 y_true = one_hot(y_true, num_classes=self.num_classes)
 
-        # 3. NOW check if shapes match (They should both be [B, 2, H, W] now)
+        # Check if shapes match
+        if y_true.shape[1] == 1 and y_pred.shape[1] == 2:
+            y_true = torch.cat([1 - y_true, y_true], dim=1)
         if y_true.shape != y_pred.shape:
             raise ValueError(f"ground truth has different shape ({y_true.shape}) from input ({y_pred.shape})")
 
         if torch.max(y_true) != self.num_classes - 1:
             raise ValueError(f"Please make sure the number of classes is {self.num_classes - 1}")
-
-        n_pred_ch = y_pred.shape[1]
-        if self.to_onehot_y:
-            if n_pred_ch == 1:
-                warnings.warn("single channel prediction, `to_onehot_y=True` ignored.")
-            else:
-                y_true = one_hot(y_true, num_classes=n_pred_ch)
 
         asy_focal_loss = self.asy_focal_loss(y_pred, y_true)
         asy_focal_tversky_loss = self.asy_focal_tversky_loss(y_pred, y_true)
