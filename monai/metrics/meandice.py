@@ -311,7 +311,7 @@ class DiceHelper:
         if y_pred.shape[1] == 1 and n_pred_ch > 1:
             y_pred_bool = torch.zeros(batch_size, n_pred_ch, *y_pred.shape[2:], dtype=torch.bool, device=device)
             for c in range(n_pred_ch):
-                y_pred_bool[:, c] = (y_pred[:, 0] == c)
+                y_pred_bool[:, c] = y_pred[:, 0] == c
         else:
             y_pred_bool = y_pred.bool()
 
@@ -345,9 +345,12 @@ class DiceHelper:
             empty_mask = y_sum == 0
             dice = torch.where(
                 empty_mask,
-                torch.where(pred_sum == 0, torch.tensor(1.0, device=device, dtype=dice.dtype),
-                           torch.tensor(0.0, device=device, dtype=dice.dtype)),
-                dice
+                torch.where(
+                    pred_sum == 0,
+                    torch.tensor(1.0, device=device, dtype=dice.dtype),
+                    torch.tensor(0.0, device=device, dtype=dice.dtype),
+                ),
+                dice,
             )
 
         # Select channels: exclude background if requested
