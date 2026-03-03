@@ -315,17 +315,17 @@ class DiceHelper:
         else:
             y_pred_bool = y_pred.bool()
 
-        # Convert y to boolean (independent of y_pred format)
+        # Convert y: single-channel class indices → one-hot bool; multi-channel → preserve raw values
         if y.shape[1] == 1 and n_pred_ch > 1:
-            y_bool = torch.zeros(batch_size, n_pred_ch, *y.shape[2:], dtype=torch.bool, device=device)
+            y_expanded = torch.zeros(batch_size, n_pred_ch, *y.shape[2:], dtype=torch.float32, device=device)
             for c in range(n_pred_ch):
-                y_bool[:, c] = (y[:, 0] == c)
+                y_expanded[:, c] = (y[:, 0] == c).float()
         else:
-            y_bool = y.bool()
+            y_expanded = y
 
         # Flatten spatial dimensions for vectorized computation: (batch, channels, -1)
         y_pred_flat = y_pred_bool.reshape(batch_size, n_pred_ch, -1).float()
-        y_flat = y_bool.reshape(batch_size, n_pred_ch, -1).float()
+        y_flat = y_expanded.reshape(batch_size, n_pred_ch, -1).float()
 
         # Compute Dice per (batch, channel) vectorized: all reductions at once
         intersection = torch.sum(y_pred_flat * y_flat, dim=-1)  # (batch, n_pred_ch)
