@@ -307,23 +307,21 @@ class DiceHelper:
         batch_size = y_pred.shape[0]
         device = y_pred.device
 
-        # Convert to boolean for computation
+        # Convert y_pred to boolean (handle single-channel class indices vs multi-channel one-hot independently)
         if y_pred.shape[1] == 1 and n_pred_ch > 1:
-            # Single-channel class indices: convert to one-hot
             y_pred_bool = torch.zeros(batch_size, n_pred_ch, *y_pred.shape[2:], dtype=torch.bool, device=device)
-            y_bool = torch.zeros(batch_size, n_pred_ch, *y.shape[2:], dtype=torch.bool, device=device)
-
             for c in range(n_pred_ch):
                 y_pred_bool[:, c] = (y_pred[:, 0] == c)
+        else:
+            y_pred_bool = y_pred.bool()
+
+        # Convert y to boolean (independent of y_pred format)
+        if y.shape[1] == 1 and n_pred_ch > 1:
+            y_bool = torch.zeros(batch_size, n_pred_ch, *y.shape[2:], dtype=torch.bool, device=device)
+            for c in range(n_pred_ch):
                 y_bool[:, c] = (y[:, 0] == c)
         else:
-            # One-hot format: cast to bool
-            y_pred_bool = y_pred.bool()
-            if y.shape[1] == 1 and y_pred.shape[1] > 1:
-                # Expand y to match y_pred channels
-                y_bool = (y == 1).expand(batch_size, n_pred_ch, *y.shape[2:])
-            else:
-                y_bool = y.bool()
+            y_bool = y.bool()
 
         # Flatten spatial dimensions for vectorized computation: (batch, channels, -1)
         y_pred_flat = y_pred_bool.reshape(batch_size, n_pred_ch, -1).float()
