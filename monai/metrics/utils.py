@@ -374,7 +374,15 @@ def get_edge_surface_distance(
 
     distances = tuple(d if d is not None else edges_pred.new_empty((0,)) for d in distances)
 
-    areas = edge_results[3:] if use_subvoxels else ()
+    areas = edge_results[2:] if use_subvoxels else ()
+
+    # Ensure areas is always a tuple of 2 when use_subvoxels=True
+    if use_subvoxels and isinstance(areas, (list, tuple)):
+        if len(areas) == 1:
+            areas = (areas[0], areas[0])
+        elif len(areas) != 2:
+            # Unexpected length, create empty tensors
+            areas = (torch.tensor([], device=y_pred.device), torch.tensor([], device=y_pred.device))
 
     out = convert_to_tensor(((edges_pred, edges_gt), distances, tuple(areas)), device=y_pred.device)  # type: ignore[no-any-return]
 

@@ -47,7 +47,6 @@ SCIPY_METRICS = [
 
 @unittest.skipUnless(has_scipy, "Scipy required for surface metrics")
 class TestIgnoreIndexMetrics(unittest.TestCase):
-
     @parameterized.expand(TEST_METRICS + SCIPY_METRICS)
     def test_metric_ignore_consistency(self, metric_class, kwargs):
         # Initialize metric with ignore_index

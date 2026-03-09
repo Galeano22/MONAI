@@ -154,6 +154,12 @@ def compute_generalized_dice(
     if y.shape != y_pred.shape:
         raise ValueError(f"y_pred - {y_pred.shape} - and y - {y.shape} - should have the same shapes.")
 
+    # Apply ignore_index masking
+    if ignore_index is not None:
+        mask = (y != ignore_index).all(dim=1, keepdim=True).float()
+        y_pred = y_pred * mask
+        y = y * mask
+
     n_channels = y_pred.shape[1]
     channels_to_use = list(range(n_channels))
 
@@ -188,16 +194,16 @@ def compute_generalized_dice(
     else:
         w_full = torch.ones_like(y_o_float)
 
-    w = w_full[:, channels_to_use]
-
     # Replace infinite values for non-appearing classes by the maximum weight
-    for b_idx in range(w.shape[0]):
-        batch_w = w[b_idx]
+    for b_idx in range(w_full.shape[0]):
+        batch_w = w_full[b_idx]
         infs = torch.isinf(batch_w)
         if infs.any():
             batch_w[infs] = 0
             max_w = torch.max(batch_w)
             batch_w[infs] = max_w if max_w > 0 else 1.0
+
+    w = w_full[:, channels_to_use]
 
     if sum_over_classes:
         intersection = (intersection * w).sum(dim=1, keepdim=True)

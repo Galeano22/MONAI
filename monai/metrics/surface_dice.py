@@ -277,7 +277,16 @@ def compute_surface_dice(
                 distances_gt_pred <= class_thresholds[c]
             )
         else:
-            areas_pred, areas_gt = areas  # type: ignore
+            # Handle areas being returned as a single item or a tuple
+            if isinstance(areas, (list, tuple)):
+                if len(areas) == 2:
+                    areas_pred, areas_gt = areas
+                elif len(areas) == 1:
+                    areas_pred = areas_gt = areas[0]
+                else:
+                    areas_pred = areas_gt = torch.tensor([], device=y_pred.device)
+            else:
+                areas_pred = areas_gt = areas
             areas_gt, areas_pred = areas_gt[edges_gt], areas_pred[edges_pred]
             boundary_complete = areas_gt.sum() + areas_pred.sum()
             gt_true = areas_gt[distances_gt_pred <= class_thresholds[c]].sum() if len(areas_gt) > 0 else 0.0
