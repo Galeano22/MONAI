@@ -93,12 +93,14 @@ class FocalLoss(_Loss):
                 The value/values should be no less than 0. Defaults to None.
             reduction: {``"none"``, ``"mean"``, ``"sum"``}
                 Specifies the reduction to apply to the output. Defaults to ``"mean"``.
+
                 - ``"none"``: no reduction will be applied.
                 - ``"mean"``: the sum of the output will be divided by the number of elements in the output.
                 - ``"sum"``: the output will be summed.
+
             use_softmax: whether to use softmax to transform the original logits into probabilities.
                 If True, softmax is used. If False, sigmoid is used. Defaults to False.
-            ignore_index: index of the class to ignore during calculation. Defaults to None.
+            ignore_index: class index to ignore from the loss computation.
 
         Example:
             >>> import torch
@@ -114,9 +116,6 @@ class FocalLoss(_Loss):
         self.gamma = gamma
         self.weight = weight
         self.use_softmax = use_softmax
-        self.use_softmax = use_softmax
-        self.ignore_index = ignore_index
-
         self.alpha: float | torch.Tensor | None
         if alpha is None:
             self.alpha = None
@@ -127,52 +126,57 @@ class FocalLoss(_Loss):
         weight = torch.as_tensor(weight) if weight is not None else None
         self.register_buffer("class_weight", weight)
         self.class_weight: None | torch.Tensor
+        self.ignore_index = ignore_index
 
     def forward(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        """
+        Args:
+            input: the shape should be BNH[WD], where N is the number of classes.
+                The input should be the original logits since it will be transformed by
+                a sigmoid/softmax in the forward function.
+            target: the shape should be BNH[WD] or B1H[WD], where N is the number of classes.
+
+        Raises:
+            ValueError: When input and target (after one hot transform if set)
+                have different shapes.
+            ValueError: When ``self.reduction`` is not one of ["mean", "sum", "none"].
+            ValueError: When ``self.weight`` is a sequence and the length is not equal to the
+                number of classes.
+            ValueError: When ``self.weight`` is/contains a value that is less than 0.
+
+        """
         n_pred_ch = input.shape[1]
 
         if self.to_onehot_y:
             if n_pred_ch == 1:
                 warnings.warn("single channel prediction, `to_onehot_y=True` ignored.")
             else:
-                original_target = target
                 target = one_hot(target, num_classes=n_pred_ch)
-
-        mask = None
-        if self.ignore_index is not None:
-            if self.to_onehot_y:
-                # spatial mask: (B, 1, H, W)
-                mask = (original_target != self.ignore_index).to(input.dtype).unsqueeze(1)
-            elif target.shape[1] == 1:
-                mask = (target != self.ignore_index).to(input.dtype)
-            else:
-                # multi-class one-hot target
-                mask = (1.0 - target[:, self.ignore_index : self.ignore_index + 1]).to(input.dtype)
 
         if not self.include_background:
             if n_pred_ch == 1:
                 warnings.warn("single channel prediction, `include_background=False` ignored.")
             else:
+                # if skipping background, removing first channel
                 target = target[:, 1:]
                 input = input[:, 1:]
-                if mask is not None:
-                    _mask: torch.Tensor = mask
-                    if _mask.shape[1] > 1:
-                        mask = _mask[:, 1:]
 
         if target.shape != input.shape:
             raise ValueError(f"ground truth has different shape ({target.shape}) from input ({input.shape})")
+
+        if self.ignore_index is not None:
+            mask = (target != self.ignore_index).float()
+            input = input * mask
+            target = target * mask
 
         loss: torch.Tensor | None = None
         input = input.float()
         target = target.float()
         alpha_arg = self.alpha
-
         if self.use_softmax:
             if not self.include_background and self.alpha is not None:
                 if isinstance(self.alpha, (float, int)):
                     alpha_arg = None
-                    # Move the warning INSIDE this block
                     warnings.warn(
                         "`include_background=False`, scalar `alpha` ignored when using softmax.", stacklevel=2
                     )
@@ -180,47 +184,39 @@ class FocalLoss(_Loss):
         else:
             loss = sigmoid_focal_loss(input, target, self.gamma, alpha_arg)
 
-        if mask is not None:
-            loss = loss * mask
-
-        if self.class_weight is not None:
-            cw = torch.as_tensor(self.class_weight, device=loss.device, dtype=loss.dtype)
-            num_classes = loss.shape[1]
-
-            if cw.ndim > 0:
-                if num_classes == 1:
-                    raise ValueError("Per-class class_weight is not supported for single-channel outputs.")
-                if cw.numel() != num_classes:
-                    raise ValueError(
-                        f"The number of class_weight ({cw.numel()}) must match the number of "
-                        f"output channels ({num_classes})."
-                    )
-                if (cw < 0).any():
-                    raise ValueError("class_weight values must be non-negative.")
+        num_of_classes = target.shape[1]
+        if self.class_weight is not None and num_of_classes != 1:
+            # make sure the lengths of weights are equal to the number of classes
+            if self.class_weight.ndim == 0:
+                self.class_weight = torch.as_tensor([self.class_weight] * num_of_classes)
             else:
-                if cw < 0:
-                    raise ValueError("class_weight values must be non-negative.")
-
-            if cw.ndim == 0:
-                loss = loss * cw
-            else:
-                broadcast_shape = [1, num_classes] + [1] * (loss.ndim - 2)
-                loss = loss * cw.view(broadcast_shape)
+                if self.class_weight.shape[0] != num_of_classes:
+                    raise ValueError("""the length of the `weight` sequence should be the same as the number of classes.
+                        If `include_background=False`, the weight should not include
+                        the background category class 0.""")
+            if self.class_weight.min() < 0:
+                raise ValueError("the value/values of the `weight` should be no less than 0.")
+            # apply class_weight to loss
+            self.class_weight = self.class_weight.to(loss)
+            broadcast_dims = [-1] + [1] * len(target.shape[2:])
+            self.class_weight = self.class_weight.view(broadcast_dims)
+            loss = self.class_weight * loss
 
         if self.reduction == LossReduction.SUM.value:
+            # Previously there was a mean over the last dimension, which did not
+            # return a compatible BCE loss. To maintain backwards compatible
+            # behavior we have a flag that performs this extra step, disable or
+            # parameterize if necessary. (Or justify why the mean should be there)
+            average_spatial_dims = True
+            if average_spatial_dims:
+                loss = loss.mean(dim=list(range(2, len(target.shape))))
             loss = loss.sum()
-
         elif self.reduction == LossReduction.MEAN.value:
-            if mask is not None:
-                # Ensure we only sum the loss where the mask is 1
-                # Then divide by the actual number of 1s in the mask
-                loss = (loss * mask).sum() / mask.sum().clamp(min=1e-5)
-            else:
-                loss = loss.mean()
-
+            loss = loss.mean()
         elif self.reduction == LossReduction.NONE.value:
             pass
-
+        else:
+            raise ValueError(f'Unsupported reduction: {self.reduction}, available options are ["mean", "sum", "none"].')
         return loss
 
 
@@ -297,12 +293,14 @@ def sigmoid_focal_loss(
                 raise ValueError(
                     f"The length of alpha ({alpha_t.shape[0]}) must match the number of classes ({target.shape[1]})."
                 )
-            broadcast_dims = [1, -1] + [1] * len(target.shape[2:])
+            # Reshape alpha for broadcasting: (1, C, 1, 1...)
+            broadcast_dims = [-1] + [1] * len(target.shape[2:])
             alpha_t = alpha_t.view(broadcast_dims)
-
             # Apply per-class weight only to positive samples
+            # For positive samples (target==1): multiply by alpha[c]
+            # For negative samples (target==0): keep weight as 1.0
             alpha_factor = torch.where(target == 1, alpha_t, torch.ones_like(alpha_t))
 
-        # This multiplication now works for both Scalar and Tensor cases
         loss = alpha_factor * loss
+
     return loss
