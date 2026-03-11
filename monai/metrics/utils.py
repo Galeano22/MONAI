@@ -359,7 +359,7 @@ def get_edge_surface_distance(
         if len(edge_results) > 2 and isinstance(edge_results[2], tuple):
             slices = edge_results[2]
             mask = mask[slices]
-            mask = mask.to(edges_pred.device).bool()
+            mask = torch.as_tensor(mask, device=edges_pred.device, dtype=torch.bool)
             edges_pred = edges_pred & mask
             edges_gt = edges_gt & mask
 
