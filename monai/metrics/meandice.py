@@ -338,7 +338,17 @@ class DiceHelper:
         # Create global mask for ignored voxels if ignore_index is set
         mask = None
         if self.ignore_index is not None:
-            mask = y != self.ignore_index
+            if y.shape[1] == 1:
+                # Single channel - values are class indices
+                mask = y != self.ignore_index
+            else:
+                # Multi-channel (one-hot or class probabilities)
+                if self.ignore_index < n_pred_ch:
+                    # Class-based ignore: ignore specific class channel
+                    mask = y[:, self.ignore_index : self.ignore_index + 1] == 0
+                else:
+                    # Sentinel-based ignore: ignore where all channels are 0
+                    mask = y.sum(dim=1, keepdim=True) > 0
 
         first_ch = 0 if self.include_background else 1
         data = []

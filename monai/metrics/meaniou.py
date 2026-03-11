@@ -144,11 +144,17 @@ def compute_iou(
         raise ValueError(f"y_pred and y should have same shapes, got {y_pred.shape} and {y.shape}.")
 
     if ignore_index is not None:
-        mask = (y != ignore_index).float()
-        if mask.shape != y_pred.shape:
+        if ignore_index < y.shape[1]:
+            # For one-hot: mask based on the ignored class channel
+            mask = 1.0 - y[:, ignore_index : ignore_index + 1]
+            if mask.shape != y_pred.shape:
+                mask = mask.expand_as(y_pred)
+        else:
+            # For sentinel values, check if any channel is valid
+            mask = (y.sum(dim=1, keepdim=True) > 0).float()
             mask = mask.expand_as(y_pred)
         y_pred = y_pred * mask
-        y = torch.where(y == ignore_index, torch.tensor(0, device=y.device), y)
+        y = y * mask
 
     # reducing only spatial dimensions (not batch nor channels)
     n_len = len(y_pred.shape)

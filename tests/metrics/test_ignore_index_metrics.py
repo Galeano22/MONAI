@@ -60,10 +60,14 @@ class TestIgnoreIndexMetrics(unittest.TestCase):
         y_pred2 = y_pred1.clone()
         y_pred2[:, 1, 2:4, :] = 1.0  # Bottom half prediction (different!)
 
-        # Target: Top half is valid (0/1), Bottom half is 255
+        # Target: Top half is valid (0/1), Bottom half should be ignored
+        # For ignore_index=255 (sentinel), we need to mark ignored pixels differently
+        # Option 1: Use ignore_index as a class index (e.g., ignore_index=1)
+        # Option 2: Keep one-hot but set ignored region to all zeros
         y = torch.zeros((1, 2, 4, 4))
-        y[:, 1, 0:2, 0:2] = 1.0
-        y[:, :, 2:4, :] = 255
+        y[:, 1, 0:2, 0:2] = 1.0  # Top-left is class 1
+        y[:, 0, 0:2, 2:4] = 1.0  # Top-right is class 0
+        # Bottom half: leave as all zeros to indicate "no valid class"
 
         # Run metric for both predictions
         metric.reset()

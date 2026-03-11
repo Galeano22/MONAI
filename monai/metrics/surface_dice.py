@@ -221,8 +221,12 @@ def compute_surface_dice(
         :math:`b` and class :math:`c`.
     """
     if ignore_index is not None:
-        mask = (y != ignore_index).all(dim=1, keepdim=True).float()
-
+        if ignore_index < y.shape[1]:
+            # For one-hot: mask based on the ignored class channel
+            mask = 1.0 - y[:, ignore_index : ignore_index + 1]
+        else:
+            # For sentinel values, check if any channel is valid
+            mask = (y.sum(dim=1, keepdim=True) > 0).float()
         y_pred = y_pred * mask
         y = y * mask
 
@@ -291,7 +295,7 @@ def compute_surface_dice(
             boundary_complete = areas_gt.sum() + areas_pred.sum()
             gt_true = areas_gt[distances_gt_pred <= class_thresholds[c]].sum() if len(areas_gt) > 0 else 0.0
             pred_true = areas_pred[distances_pred_gt <= class_thresholds[c]].sum() if len(areas_pred) > 0 else 0.0
-            boundary_correct = gt_true + pred_true
+            boundary_correct = gt_true + pred_true  # type: ignore[assignment,operator]
         if boundary_complete == 0:
             # the class is neither present in the prediction, nor in the reference segmentation
             nsd[b, c] = torch.tensor(np.nan)

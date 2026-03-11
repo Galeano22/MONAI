@@ -309,8 +309,13 @@ def get_surface_distance(
             raise ValueError(f"distance_metric {distance_metric} is not implemented.")
 
     dis = convert_to_dst_type(dis, seg_pred, dtype=lib.float32)[0]
-    out = dis[seg_pred.bool()]
-    return out if out is not None else dis.new_empty((0,))
+    if isinstance(seg_pred, torch.Tensor):
+        out = dis[seg_pred.bool()]  # type: ignore[union-attr]
+        return out if out is not None else np.empty((0,), dtype=dis.dtype)  # type: ignore[union-attr,no-any-return]
+    else:
+        # NumPy array
+        out = dis[seg_pred.astype(bool)]  # type: ignore[union-attr]
+        return out if out is not None else np.empty((0,), dtype=dis.dtype)  # type: ignore[union-attr]
 
 
 def get_edge_surface_distance(
@@ -363,16 +368,19 @@ def get_edge_surface_distance(
             edges_pred = edges_pred & mask
             edges_gt = edges_gt & mask
 
-    distances: tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor]
+    distances_raw: tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor]
     if symmetric:
-        distances = (
+        distances_raw = (
             get_surface_distance(edges_pred, edges_gt, distance_metric, spacing),
             get_surface_distance(edges_gt, edges_pred, distance_metric, spacing),
         )  # type: ignore
     else:
-        distances = (get_surface_distance(edges_pred, edges_gt, distance_metric, spacing),)  # type: ignore
+        distances_raw = (get_surface_distance(edges_pred, edges_gt, distance_metric, spacing),)  # type: ignore
 
-    distances = tuple(d if d is not None else edges_pred.new_empty((0,)) for d in distances)
+    distances_list = [d if d is not None else edges_pred.new_empty((0,)) for d in distances_raw]
+    distances: tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor] = (
+        tuple(distances_list) if len(distances_list) == 2 else (distances_list[0],)  # type: ignore[assignment]
+    )
 
     areas = edge_results[2:] if use_subvoxels else ()
 
@@ -389,7 +397,7 @@ def get_edge_surface_distance(
     if out is None:
         out = torch.empty((0,), device=y_pred.device)
 
-    return out
+    return out  # type: ignore[return-value,no-any-return]
 
 
 def is_binary_tensor(input: torch.Tensor, name: str) -> None:

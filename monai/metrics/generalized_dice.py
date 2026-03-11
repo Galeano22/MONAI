@@ -156,7 +156,12 @@ def compute_generalized_dice(
 
     # Apply ignore_index masking
     if ignore_index is not None:
-        mask = (y != ignore_index).all(dim=1, keepdim=True).float()
+        if ignore_index < y.shape[1]:
+            # For one-hot: use the ignored class channel
+            mask = 1.0 - y[:, ignore_index : ignore_index + 1]
+        else:
+            # For sentinel values, check if any channel is valid
+            mask = (y.sum(dim=1, keepdim=True) > 0).float()
         y_pred = y_pred * mask
         y = y * mask
 

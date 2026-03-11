@@ -59,22 +59,36 @@ class AsymmetricFocalTverskyLoss(_Loss):
     def forward(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
         n_pred_ch = y_pred.shape[1]
 
+        # Save original for masking
+        original_y_true = y_true if self.ignore_index is not None else None
+
         if self.to_onehot_y:
             if n_pred_ch == 1:
                 warnings.warn("single channel prediction, `to_onehot_y=True` ignored.")
             else:
+                if self.ignore_index is not None:
+                    # Replace ignore_index with valid class before one_hot
+                    y_true = torch.where(y_true == self.ignore_index, torch.tensor(0, device=y_true.device), y_true)
                 y_true = one_hot(y_true, num_classes=n_pred_ch)
 
         if y_true.shape != y_pred.shape:
             raise ValueError(f"ground truth has different shape ({y_true.shape}) from input ({y_pred.shape})")
 
-        # Handle ignore_index:
+        # Build mask after one_hot conversion
         mask = torch.ones_like(y_true)
         if self.ignore_index is not None:
-            # Identify valid pixels: where at least one channel is 1
-            spatial_mask = (torch.sum(y_true, dim=1, keepdim=True) > 0).float()
+            if original_y_true is not None and self.to_onehot_y:
+                # Use original labels to build spatial mask
+                spatial_mask = (original_y_true != self.ignore_index).float()
+            elif self.ignore_index < y_true.shape[1]:
+                # For already one-hot: use ignored class channel
+                spatial_mask = 1.0 - y_true[:, self.ignore_index : self.ignore_index + 1]
+            else:
+                # For sentinel values: any valid channel
+                spatial_mask = (y_true.sum(dim=1, keepdim=True) > 0).float()
             mask = spatial_mask.expand_as(y_true)
             y_pred = y_pred * mask
+            y_true = y_true * mask
 
         y_pred = torch.clamp(y_pred, self.epsilon, 1.0 - self.epsilon)
         axis = list(range(2, len(y_pred.shape)))
@@ -137,15 +151,16 @@ class AsymmetricFocalLoss(_Loss):
     def forward(self, y_pred: torch.Tensor, y_true: torch.Tensor) -> torch.Tensor:
         n_pred_ch = y_pred.shape[1]
 
+        # Save original for masking
+        original_y_true = y_true if self.ignore_index is not None else None
+
         if self.to_onehot_y:
             if n_pred_ch == 1:
                 warnings.warn("single channel prediction, `to_onehot_y=True` ignored.")
-            elif self.ignore_index is not None:
-                mask = (y_true != self.ignore_index).float()
-                y_true_clean = torch.where(y_true == self.ignore_index, 0, y_true)
-                y_true = one_hot(y_true_clean, num_classes=n_pred_ch)
-                y_true = y_true * mask
             else:
+                if self.ignore_index is not None:
+                    # Replace ignore_index with valid class before one_hot
+                    y_true = torch.where(y_true == self.ignore_index, torch.tensor(0, device=y_true.device), y_true)
                 y_true = one_hot(y_true, num_classes=n_pred_ch)
 
         if y_true.shape != y_pred.shape:
@@ -154,9 +169,16 @@ class AsymmetricFocalLoss(_Loss):
         y_pred = torch.clamp(y_pred, self.epsilon, 1.0 - self.epsilon)
         cross_entropy = -y_true * torch.log(y_pred)
 
+        # Build mask from original labels if available
+        spatial_mask = None
         if self.ignore_index is not None:
-            spatial_mask = (torch.sum(y_true, dim=1, keepdim=True) > 0).float()
-            cross_entropy = cross_entropy * spatial_mask
+            if original_y_true is not None and self.to_onehot_y:
+                spatial_mask = (original_y_true != self.ignore_index).float()
+            elif self.ignore_index < y_true.shape[1]:
+                spatial_mask = 1.0 - y_true[:, self.ignore_index : self.ignore_index + 1]
+            else:
+                spatial_mask = (y_true.sum(dim=1, keepdim=True) > 0).float()
+            cross_entropy = cross_entropy * spatial_mask.expand_as(cross_entropy)
 
         back_ce = torch.pow(1 - y_pred[:, 0], self.gamma) * cross_entropy[:, 0]
         back_ce = (1 - self.delta) * back_ce
@@ -165,10 +187,13 @@ class AsymmetricFocalLoss(_Loss):
         fore_ce = self.delta * fore_ce
 
         loss = torch.stack([back_ce, fore_ce], dim=1)  # [B, 2, H, W]
+
         if self.reduction == LossReduction.MEAN.value:
-            if self.ignore_index is not None:
-                # Normalize by the number of non-ignored pixels
-                return loss.sum() / spatial_mask.sum().clamp(min=1e-5)
+            if self.ignore_index is not None and spatial_mask is not None:
+                # Apply mask to loss, then average over valid elements only
+                # loss has shape [B, 2, H, W], spatial_mask has shape [B, 1, H, W]
+                masked_loss = loss * spatial_mask.expand_as(loss)
+                return masked_loss.sum() / (spatial_mask.expand_as(loss).sum().clamp(min=1e-5))
             return loss.mean()
         if self.reduction == LossReduction.SUM.value:
             return loss.sum()
