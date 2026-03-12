@@ -75,6 +75,17 @@ def ignore_index_mask(
     """
     Masks out the specified ignore_index from both predictions and ground truth.
     This is a helper for #8667 to allow 'Ignore Class' functionality in metrics.
+
+    Note: This function assumes label-encoded tensors. For one-hot encoded inputs,
+    use the two-case masking approach as shown in compute_generalized_dice.
+
+    Args:
+        y_pred: predicted tensor with shape (B, C, H, W, [D])
+        y: ground truth tensor with shape (B, C, H, W, [D])
+        ignore_index: class index to ignore. If None, returns inputs unchanged.
+
+    Returns:
+        Tuple of (masked y_pred, masked y) where ignored regions are zeroed out.
     """
     if ignore_index is None:
         return y_pred, y
@@ -284,7 +295,6 @@ def get_surface_distance(
             (1) If a single number, isotropic spacing with that value is used.
             (2) If a sequence of numbers, the length of the sequence must be equal to the image dimensions.
             (3) If ``None``, spacing of unity is used. Defaults to ``None``.
-        mask: optional boolean mask. Pixels where mask is False will be ignored in the distance computation.
 
     Note:
         If seg_pred or seg_gt is all 0, may result in nan/inf distance.
@@ -308,12 +318,10 @@ def get_surface_distance(
 
     dis = convert_to_dst_type(dis, seg_pred, dtype=lib.float32)[0]
     if isinstance(seg_pred, torch.Tensor):
-        out = dis[seg_pred.bool()]  # type: ignore[union-attr]
-        return out if out is not None else np.empty((0,), dtype=dis.dtype)  # type: ignore[union-attr,no-any-return]
+        return dis[seg_pred.bool()]  # type: ignore[union-attr]
     else:
         # NumPy array
-        out = dis[seg_pred.astype(bool)]  # type: ignore[union-attr]
-        return out if out is not None else np.empty((0,), dtype=dis.dtype)  # type: ignore[union-attr]
+        return dis[seg_pred.astype(bool)]  # type: ignore[union-attr,no-any-return]
 
 
 def get_edge_surface_distance(

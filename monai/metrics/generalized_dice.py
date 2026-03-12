@@ -156,11 +156,11 @@ def compute_generalized_dice(
 
     # Apply ignore_index masking
     if ignore_index is not None:
-        if ignore_index < y.shape[1]:
+        if 0 <= ignore_index < y.shape[1]:
             # For one-hot: use the ignored class channel
             mask = 1.0 - y[:, ignore_index : ignore_index + 1]
         else:
-            # For sentinel values, check if any channel is valid
+            # For sentinel values (like 255 or -100), check if any channel is valid
             mask = (y.sum(dim=1, keepdim=True) > 0).float()
         y_pred = y_pred * mask
         y = y * mask
@@ -171,7 +171,7 @@ def compute_generalized_dice(
     if not include_background:
         channels_to_use.pop(0)
 
-    if ignore_index is not None:
+    if ignore_index is not None and 0 <= ignore_index < n_channels:
         # If background was 0 and we ignore class 2, we need the correct absolute index
         if ignore_index in channels_to_use:
             channels_to_use.remove(ignore_index)
@@ -181,7 +181,6 @@ def compute_generalized_dice(
 
     # Reducing only spatial dimensions (not batch nor channels), compute the intersection and non-weighted denominator
     reduce_axis = list(range(2, y_pred.dim()))
-    y_o_full = torch.sum(y, dim=reduce_axis)  # shape: (B, C)
     intersection = torch.sum(y[:, channels_to_use, ...] * y_pred[:, channels_to_use, ...], dim=reduce_axis)
     y_o = torch.sum(y[:, channels_to_use, ...], dim=reduce_axis)
     y_pred_o = torch.sum(y_pred[:, channels_to_use, ...], dim=reduce_axis)
@@ -189,26 +188,25 @@ def compute_generalized_dice(
     denominator = y_o + y_pred_o
 
     # Set the class weights
+    # Set the class weights (computed from scored channels only)
     weight_type = look_up_option(weight_type, Weight)
-    y_o_float = y_o_full.float()
+    y_o_float = y_o.float()
 
     if weight_type == Weight.SIMPLE:
-        w_full = torch.reciprocal(y_o_float)
+        w = torch.reciprocal(y_o_float)
     elif weight_type == Weight.SQUARE:
-        w_full = torch.reciprocal(y_o_float * y_o_float)
+        w = torch.reciprocal(y_o_float * y_o_float)
     else:
-        w_full = torch.ones_like(y_o_float)
+        w = torch.ones_like(y_o_float)
 
     # Replace infinite values for non-appearing classes by the maximum weight
-    for b_idx in range(w_full.shape[0]):
-        batch_w = w_full[b_idx]
+    for b_idx in range(w.shape[0]):
+        batch_w = w[b_idx]
         infs = torch.isinf(batch_w)
         if infs.any():
             batch_w[infs] = 0
             max_w = torch.max(batch_w)
             batch_w[infs] = max_w if max_w > 0 else 1.0
-
-    w = w_full[:, channels_to_use]
 
     if sum_over_classes:
         intersection = (intersection * w).sum(dim=1, keepdim=True)
