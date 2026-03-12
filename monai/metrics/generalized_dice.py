@@ -137,7 +137,7 @@ def compute_generalized_dice(
             predicted output. Defaults to True.
         weight_type (Union[Weight, str], optional): {``"square"``, ``"simple"``, ``"uniform"``}. Type of function to
             transform ground truth volume into a weight factor. Defaults to ``"square"``.
-        sum_over_labels (bool): Whether to sum the numerator and denominator across all labels before the final computation.
+        sum_over_classes (bool): Whether to sum the numerator and denominator across all classes before the final computation.
         ignore_index: class index to ignore from the metric computation.
 
     Returns:
