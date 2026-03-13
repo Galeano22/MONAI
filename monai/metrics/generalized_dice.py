@@ -74,7 +74,8 @@ class GeneralizedDiceScore(CumulativeIterationMetric):
             y_pred (torch.Tensor): Binarized segmentation model output. It must be in one-hot format and in the NCHW[D] format,
                 where N is the batch dimension, C is the channel dimension, and the remaining are the spatial dimensions.
             y (torch.Tensor): Binarized ground-truth. It must be in one-hot format and have the same shape as `y_pred`.
-            ignore_index: class index to ignore from the metric computation.
+        Note:
+            The ignore_index for this computation is taken from self.ignore_index if set during initialization.
 
         Returns:
             torch.Tensor: Generalized Dice Score averaged across batch and class
