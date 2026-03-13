@@ -361,8 +361,14 @@ def get_edge_surface_distance(
     if use_subvoxels:
         edges_spacing = spacing if spacing is not None else ([1] * len(y_pred.shape))
 
-    edge_results = get_mask_edges(y_pred, y, crop=True, spacing=edges_spacing, always_return_as_numpy=False)
+    edge_results = get_mask_edges(y_pred, y, crop=(mask is None), spacing=edges_spacing, always_return_as_numpy=False)
     edges_pred, edges_gt = edge_results[0], edge_results[1]
+
+    # Apply mask to edges if provided
+    if mask is not None:
+        mask = torch.as_tensor(mask, device=edges_pred.device, dtype=torch.bool)
+        edges_pred = edges_pred & mask
+        edges_gt = edges_gt & mask
 
     distances_raw: tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor]
     if symmetric:
