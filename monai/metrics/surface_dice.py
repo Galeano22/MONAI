@@ -17,7 +17,13 @@ from typing import Any
 import numpy as np
 import torch
 
-from monai.metrics.utils import do_metric_reduction, get_edge_surface_distance, ignore_background, prepare_spacing
+from monai.metrics.utils import (
+    create_ignore_mask,
+    do_metric_reduction,
+    get_edge_surface_distance,
+    ignore_background,
+    prepare_spacing,
+)
 from monai.utils import MetricReduction
 
 from .metric import CumulativeIterationMetric
@@ -220,13 +226,9 @@ def compute_surface_dice(
         Pytorch Tensor of shape [B,C], containing the NSD values :math:`\operatorname {NSD}_{b,c}` for each batch index
         :math:`b` and class :math:`c`.
     """
-    if ignore_index is not None:
-        if ignore_index < y.shape[1]:
-            # For one-hot: mask based on the ignored class channel
-            mask = 1.0 - y[:, ignore_index : ignore_index + 1]
-        else:
-            # For sentinel values, check if any channel is valid
-            mask = (y.sum(dim=1, keepdim=True) > 0).float()
+    # Apply ignore_index masking using centralized helper
+    mask = create_ignore_mask(y, ignore_index)
+    if mask is not None:
         y_pred = y_pred * mask
         y = y * mask
 
@@ -271,7 +273,6 @@ def compute_surface_dice(
             use_subvoxels=use_subvoxels,
             symmetric=True,
             class_index=c,
-            mask=mask[b, 0] if ignore_index is not None else None,
         )
         boundary_correct: int | torch.Tensor | float
         boundary_complete: int | torch.Tensor | float

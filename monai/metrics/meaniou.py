@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import torch
 
-from monai.metrics.utils import do_metric_reduction, ignore_background
+from monai.metrics.utils import create_ignore_mask, do_metric_reduction, ignore_background
 from monai.utils import MetricReduction
 
 from .metric import CumulativeIterationMetric
@@ -143,15 +143,9 @@ def compute_iou(
     if y.shape != y_pred.shape:
         raise ValueError(f"y_pred and y should have same shapes, got {y_pred.shape} and {y.shape}.")
 
-    if ignore_index is not None:
-        if ignore_index < y.shape[1]:
-            # For one-hot: mask based on the ignored class channel
-            mask = 1.0 - y[:, ignore_index : ignore_index + 1]
-            if mask.shape != y_pred.shape:
-                mask = mask.expand_as(y_pred)
-        else:
-            # For sentinel values, check if any channel is valid
-            mask = (y.sum(dim=1, keepdim=True) > 0).float()
+    mask = create_ignore_mask(y, ignore_index)
+    if mask is not None:
+        if mask.shape != y_pred.shape:
             mask = mask.expand_as(y_pred)
         y_pred = y_pred * mask
         y = y * mask

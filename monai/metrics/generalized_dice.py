@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import torch
 
-from monai.metrics.utils import do_metric_reduction
+from monai.metrics.utils import create_ignore_mask, do_metric_reduction
 from monai.utils import MetricReduction, Weight, deprecated_arg, look_up_option
 
 from .metric import CumulativeIterationMetric
@@ -156,13 +156,8 @@ def compute_generalized_dice(
         raise ValueError(f"y_pred - {y_pred.shape} - and y - {y.shape} - should have the same shapes.")
 
     # Apply ignore_index masking
-    if ignore_index is not None:
-        if 0 <= ignore_index < y.shape[1]:
-            # For one-hot: use the ignored class channel
-            mask = 1.0 - y[:, ignore_index : ignore_index + 1]
-        else:
-            # For sentinel values (like 255 or -100), check if any channel is valid
-            mask = (y.sum(dim=1, keepdim=True) > 0).float()
+    mask = create_ignore_mask(y, ignore_index)
+    if mask is not None:
         y_pred = y_pred * mask
         y = y * mask
 

@@ -18,6 +18,7 @@ from torch.nn.modules.loss import _Loss
 
 from monai.networks import one_hot
 from monai.utils import LossReduction
+from monai.metrics.utils import create_ignore_mask
 
 
 class AsymmetricFocalTverskyLoss(_Loss):
@@ -74,19 +75,9 @@ class AsymmetricFocalTverskyLoss(_Loss):
         if y_true.shape != y_pred.shape:
             raise ValueError(f"ground truth has different shape ({y_true.shape}) from input ({y_pred.shape})")
 
-        # Build mask after one_hot conversion
-        mask = torch.ones_like(y_true)
-        if self.ignore_index is not None:
-            if original_y_true is not None and self.to_onehot_y:
-                # Use original labels to build spatial mask
-                spatial_mask = (original_y_true != self.ignore_index).float()
-            elif self.ignore_index < y_true.shape[1]:
-                # For already one-hot: use ignored class channel
-                spatial_mask = 1.0 - y_true[:, self.ignore_index : self.ignore_index + 1]
-            else:
-                # For sentinel values: any valid channel
-                spatial_mask = (y_true.sum(dim=1, keepdim=True) > 0).float()
-            mask = spatial_mask.expand_as(y_true)
+        mask = create_ignore_mask(original_y_true if original_y_true is not None else y_true, self.ignore_index)
+        if mask is not None:
+            mask = mask.expand_as(y_true)
             y_pred = y_pred * mask
             y_true = y_true * mask
 
@@ -169,18 +160,12 @@ class AsymmetricFocalLoss(_Loss):
         y_pred = torch.clamp(y_pred, self.epsilon, 1.0 - self.epsilon)
         cross_entropy = -y_true * torch.log(y_pred)
 
-        # Build mask from original labels if available
-        spatial_mask: torch.Tensor | None = None
-        if self.ignore_index is not None:
-            if original_y_true is not None and self.to_onehot_y:
-                spatial_mask = (original_y_true != self.ignore_index).float()
-            elif self.ignore_index < y_true.shape[1]:
-                spatial_mask = 1.0 - y_true[:, self.ignore_index : self.ignore_index + 1]
-            else:
-                spatial_mask = (y_true.sum(dim=1, keepdim=True) > 0).float()
-
-            if spatial_mask is not None:
-                cross_entropy = cross_entropy * spatial_mask.expand_as(cross_entropy)
+        # Apply mask from original labels if available
+        mask = create_ignore_mask(original_y_true if original_y_true is not None else y_true, self.ignore_index)
+        if mask is not None:
+            cross_entropy = cross_entropy * mask.expand_as(cross_entropy)
+            # Rename for compatibility with reduction block below
+            spatial_mask = mask
 
         back_ce = torch.pow(1 - y_pred[:, 0], self.gamma) * cross_entropy[:, 0]
         back_ce = (1 - self.delta) * back_ce
@@ -276,30 +261,16 @@ class AsymmetricUnifiedFocalLoss(_Loss):
         if y_pred.shape[1] == 1:
             y_pred = torch.cat([1 - y_pred, y_pred], dim=1)
 
-        # Move one_hot conversion OUTSIDE the if y_pred.shape[1] == 1 block
         if self.to_onehot_y:
-            if self.ignore_index is not None:
-                mask = (y_true != self.ignore_index).float()
-                y_true_clean = torch.where(y_true == self.ignore_index, 0, y_true)
-                y_true = one_hot(y_true_clean, num_classes=self.num_classes)
-                # Keep the channel-wise mask
-                y_true = y_true * mask
-            else:
-                y_true = one_hot(y_true, num_classes=self.num_classes)
+            y_true = one_hot(y_true, num_classes=self.num_classes)
+        elif y_true.shape[1] == 1 and y_pred.shape[1] == 2:
+            y_true = torch.cat([1 - y_true, y_true], dim=1)
 
-        # Check if shapes match
-        if y_true.shape[1] == 1 and y_pred.shape[1] == 2:
-            if self.ignore_index is not None:
-                # Create mask for valid pixels
-                mask = (y_true != self.ignore_index).float()
-                # Set ignore_index values to 0 before conversion
-                y_true_clean = y_true * mask
-                # Convert to 2-channel
-                y_true = torch.cat([1 - y_true_clean, y_true_clean], dim=1)
-                # Apply mask to both channels so ignored pixels are all zeros
-                y_true = y_true * mask
-            else:
-                y_true = torch.cat([1 - y_true, y_true], dim=1)
+        original_y_true_unified = y_true  # Use transformed y_true as baseline if original unavailable
+        mask = create_ignore_mask(original_y_true_unified if self.ignore_index is not None else None, self.ignore_index)
+
+        if mask is not None:
+            y_true = y_true * mask
 
         if y_true.shape != y_pred.shape:
             raise ValueError(f"ground truth has different shape ({y_true.shape}) from input ({y_pred.shape})")

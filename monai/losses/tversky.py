@@ -20,6 +20,7 @@ from torch.nn.modules.loss import _Loss
 from monai.losses.utils import compute_tp_fp_fn
 from monai.networks import one_hot
 from monai.utils import LossReduction
+from monai.metrics.utils import create_ignore_mask
 
 
 class TverskyLoss(_Loss):
@@ -137,15 +138,10 @@ class TverskyLoss(_Loss):
 
         if self.ignore_index is not None:
             mask_src = original_target if self.to_onehot_y and n_pred_ch > 1 else target
-
-            if mask_src.shape[1] == 1:
-                mask = (mask_src != self.ignore_index).to(input.dtype)
-            else:
-                # Fallback for cases where target is already one-hot
-                mask = (1.0 - mask_src[:, self.ignore_index : self.ignore_index + 1]).to(input.dtype)
-
-            input = input * mask
-            target = target * mask
+            mask = create_ignore_mask(mask_src, self.ignore_index)
+            if mask is not None:
+                input = input * mask
+                target = target * mask
 
         if not self.include_background:
             if n_pred_ch == 1:

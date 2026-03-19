@@ -41,7 +41,7 @@ distance_transform_cdt, _ = optional_import("scipy.ndimage", name="distance_tran
 
 __all__ = [
     "ignore_background",
-    "ignore_index_mask",
+    "create_ignore_mask",
     "do_metric_reduction",
     "get_mask_edges",
     "get_surface_distance",
@@ -58,7 +58,7 @@ def ignore_background(y_pred: NdarrayTensor, y: NdarrayTensor) -> tuple[NdarrayT
 
     Args:
         y_pred: predictions. As for classification tasks,
-            `y_pred` should has the shape [BN] where N is larger than 1. As for segmentation tasks,
+            `y_pred` should have the shape [BN] where N is larger than 1. As for segmentation tasks,
             the shape should be [BNHW] or [BNHWD].
         y: ground truth, the first dim is batch.
 
@@ -69,36 +69,44 @@ def ignore_background(y_pred: NdarrayTensor, y: NdarrayTensor) -> tuple[NdarrayT
     return y_pred, y
 
 
-def ignore_index_mask(
-    y_pred: torch.Tensor, y: torch.Tensor, ignore_index: int | None = None
-) -> tuple[torch.Tensor, torch.Tensor]:
+def create_ignore_mask(
+    y: torch.Tensor,
+    ignore_index: int | None,
+) -> torch.Tensor | None:
     """
-    Masks out the specified ignore_index from both predictions and ground truth.
-    This is a helper for #8667 to allow 'Ignore Class' functionality in metrics.
+    Create a spatial mask for ignore_index functionality.
 
-    Note: This function assumes label-encoded tensors. For one-hot encoded inputs,
-    use the two-case masking approach as shown in compute_generalized_dice.
+    Handles three cases:
+    1. ignore_index is None: returns None (no masking)
+    2. Label-encoded input (y.shape[1] == 1): direct comparison
+    3. One-hot encoded input (y.shape[1] > 1):
+       - Valid class index (0 <= ignore_index < num_classes): mask that channel
+       - Sentinel value (ignore_index >= num_classes): mask all-zero pixels
 
     Args:
-        y_pred: predicted tensor with shape (B, C, H, W, [D])
-        y: ground truth tensor with shape (B, C, H, W, [D])
-        ignore_index: class index to ignore. If None, returns inputs unchanged.
+        y: Target tensor with shape (B, C, H, W, [D]).
+           C=1 for label-encoded, C>1 for one-hot encoded.
+        ignore_index: Class index or sentinel value to ignore, or None.
 
     Returns:
-        Tuple of (masked y_pred, masked y) where ignored regions are zeroed out.
+        Mask tensor of shape (B, 1, H, W, [D]) where 1=valid, 0=ignore.
+        Returns None if ignore_index is None.
     """
     if ignore_index is None:
-        return y_pred, y
+        return None
 
-    # Create a spatial mask (B, 1, H, W, [D])
-    # Elements are 0 where target == ignore_index, else 1
-    mask = (y != ignore_index).float()
+    if y.shape[1] == 1:
+        # Label-encoded: direct comparison
+        return (y != ignore_index).float()
 
-    # Apply mask to zero out the ignored regions
-    y_pred = y_pred * mask
-    y = y * mask
-
-    return y_pred, y
+    # One-hot encoded
+    num_classes = y.shape[1]
+    if 0 <= ignore_index < num_classes:
+        # Valid class index: exclude that channel
+        return 1.0 - y[:, ignore_index : ignore_index + 1]
+    else:
+        # Sentinel value: exclude where all channels are zero
+        return (y.sum(dim=1, keepdim=True) > 0).float()
 
 
 def do_metric_reduction(
@@ -202,7 +210,7 @@ def get_mask_edges(
             images. Defaults to ``True``.
         spacing: the input spacing. If not None, the subvoxel edges and areas will be computed.
             otherwise `scipy`'s binary erosion is used to calculate the edges.
-        always_return_as_numpy: whether to a numpy array regardless of the input type.
+        always_return_as_numpy: whether to return a numpy array regardless of the input type.
             If False, return the same type as inputs.
             The default value is changed from `True` to `False` in v1.5.0.
     """
@@ -332,7 +340,6 @@ def get_edge_surface_distance(
     use_subvoxels: bool = False,
     symmetric: bool = False,
     class_index: int = -1,
-    mask: torch.Tensor | None = None,
 ) -> tuple[
     tuple[torch.Tensor, torch.Tensor],
     tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor],
@@ -361,14 +368,8 @@ def get_edge_surface_distance(
     if use_subvoxels:
         edges_spacing = spacing if spacing is not None else ([1] * len(y_pred.shape))
 
-    edge_results = get_mask_edges(y_pred, y, crop=(mask is None), spacing=edges_spacing, always_return_as_numpy=False)
+    edge_results = get_mask_edges(y_pred, y, crop=True, spacing=edges_spacing, always_return_as_numpy=False)
     edges_pred, edges_gt = edge_results[0], edge_results[1]
-
-    # Apply mask to edges if provided
-    if mask is not None:
-        mask = torch.as_tensor(mask, device=edges_pred.device, dtype=torch.bool)
-        edges_pred = edges_pred & mask
-        edges_gt = edges_gt & mask
 
     distances_raw: tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor]
     if symmetric:

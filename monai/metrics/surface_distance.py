@@ -17,7 +17,13 @@ from typing import Any
 import numpy as np
 import torch
 
-from monai.metrics.utils import do_metric_reduction, get_edge_surface_distance, ignore_background, prepare_spacing
+from monai.metrics.utils import (
+    create_ignore_mask,
+    do_metric_reduction,
+    get_edge_surface_distance,
+    ignore_background,
+    prepare_spacing,
+)
 from monai.utils import MetricReduction, convert_data_type
 
 from .metric import CumulativeIterationMetric
@@ -92,10 +98,8 @@ class SurfaceDistanceMetric(CumulativeIterationMetric):
         if y_pred.dim() < 3:
             raise ValueError("y_pred should have at least three dimensions.")
 
-        mask = None
-
-        if self.ignore_index is not None:
-            mask = (y != self.ignore_index).all(dim=1, keepdim=True).float()
+        mask = create_ignore_mask(y, self.ignore_index)
+        if mask is not None:
             y_pred = y_pred * mask
             y = y * mask
 
@@ -107,8 +111,6 @@ class SurfaceDistanceMetric(CumulativeIterationMetric):
             symmetric=self.symmetric,
             distance_metric=self.distance_metric,
             spacing=kwargs.get("spacing"),
-            mask=mask,
-            ignore_index=self.ignore_index,
         )
 
     def aggregate(
@@ -139,8 +141,6 @@ def compute_average_surface_distance(
     symmetric: bool = False,
     distance_metric: str = "euclidean",
     spacing: int | float | np.ndarray | Sequence[int | float | np.ndarray | Sequence[int | float]] | None = None,
-    mask: torch.Tensor | None = None,
-    ignore_index: int | None = None,
 ) -> torch.Tensor:
     """
     This function is used to compute the Average Surface Distance from `y_pred` to `y`
@@ -168,12 +168,10 @@ def compute_average_surface_distance(
             If inner sequence has length 1, isotropic spacing with that value is used for all images in the batch,
             else the inner sequence length must be equal to the image dimensions. If ``None``, spacing of unity is used
             for all images in batch. Defaults to ``None``.
-        ignore_index: class index to ignore from the metric computation.
     """
 
     if not include_background:
-        if ignore_index != 0:
-            y_pred, y = ignore_background(y_pred=y_pred, y=y)
+        y_pred, y = ignore_background(y_pred=y_pred, y=y)
 
     y_pred = convert_data_type(y_pred, output_type=torch.Tensor, dtype=torch.float)[0]
     y = convert_data_type(y, output_type=torch.Tensor, dtype=torch.float)[0]
@@ -191,11 +189,6 @@ def compute_average_surface_distance(
         yp = y_pred[b, c]
         yt = y[b, c]
 
-        if ignore_index is not None:
-            valid_mask = y[b].sum(dim=0) > 0
-            yp = yp * valid_mask
-            yt = yt * valid_mask
-
         _, distances, _ = get_edge_surface_distance(
             yp,
             yt,
@@ -203,7 +196,6 @@ def compute_average_surface_distance(
             spacing=spacing_list[b],
             symmetric=symmetric,
             class_index=c,
-            mask=mask[b, 0] if mask is not None else None,
         )
 
         surface_distance = torch.cat(distances)

@@ -25,6 +25,7 @@ from monai.losses.spatial_mask import MaskedLoss
 from monai.losses.utils import compute_tp_fp_fn
 from monai.networks import one_hot
 from monai.utils import DiceCEReduction, LossReduction, Weight, look_up_option
+from monai.metrics.utils import create_ignore_mask
 
 
 class DiceLoss(_Loss):
@@ -166,9 +167,7 @@ class DiceLoss(_Loss):
         if self.other_act is not None:
             input = self.other_act(input)
 
-        mask: torch.Tensor | None = None
-        if self.ignore_index is not None:
-            mask = (target != self.ignore_index).float()
+        original_target = target if self.ignore_index is not None else None
 
         if self.to_onehot_y:
             if n_pred_ch == 1:
@@ -176,6 +175,7 @@ class DiceLoss(_Loss):
             else:
                 target = one_hot(target, num_classes=n_pred_ch)
 
+        mask = create_ignore_mask(original_target if original_target is not None else target, self.ignore_index)
         if not self.include_background:
             if n_pred_ch == 1:
                 warnings.warn("single channel prediction, `include_background=False` ignored.")

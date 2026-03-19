@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 import torch
 
-from monai.metrics.utils import do_metric_reduction, ignore_background
+from monai.metrics.utils import create_ignore_mask, do_metric_reduction, ignore_background
 from monai.utils import MetricReduction, ensure_tuple
 
 from .metric import CumulativeIterationMetric
@@ -169,14 +169,7 @@ def get_confusion_matrix(
     batch_size, n_class = y_pred.shape[:2]
 
     # Create spatial mask if ignore_index is provided
-    mask = None
-    if ignore_index is not None:
-        if ignore_index >= n_class:
-            # If ignore_index is outside channel range (e.g. 255), we assume it's a spatial mask
-            mask = y.sum(dim=1, keepdim=True) > 0
-        else:
-            # If ignore_index is a valid channel, exclude that specific channel
-            mask = 1.0 - y[:, ignore_index : ignore_index + 1]
+    mask = create_ignore_mask(y, ignore_index)
 
     # convert to [BNS], where S is the number of pixels for one sample.
     y_pred = y_pred.reshape(batch_size, n_class, -1)

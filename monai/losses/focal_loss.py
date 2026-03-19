@@ -20,6 +20,7 @@ from torch.nn.modules.loss import _Loss
 
 from monai.networks import one_hot
 from monai.utils import LossReduction
+from monai.metrics.utils import create_ignore_mask
 
 
 class FocalLoss(_Loss):
@@ -164,8 +165,8 @@ class FocalLoss(_Loss):
         if target.shape != input.shape:
             raise ValueError(f"ground truth has different shape ({target.shape}) from input ({input.shape})")
 
-        if self.ignore_index is not None:
-            mask = (target != self.ignore_index).float()
+        mask = create_ignore_mask(target, self.ignore_index)
+        if mask is not None:
             input = input * mask
             target = target * mask
 
