@@ -233,9 +233,11 @@ class AsymmetricUnifiedFocalLoss(_Loss):
         self.gamma = gamma
         self.delta = delta
         self.weight: float = weight
-        self.asy_focal_loss = AsymmetricFocalLoss(gamma=self.gamma, delta=self.delta, ignore_index=ignore_index)
+        self.asy_focal_loss = AsymmetricFocalLoss(
+            to_onehot_y=False, gamma=self.gamma, delta=self.delta, ignore_index=ignore_index
+        )
         self.asy_focal_tversky_loss = AsymmetricFocalTverskyLoss(
-            gamma=self.gamma, delta=self.delta, ignore_index=ignore_index
+            to_onehot_y=False, gamma=self.gamma, delta=self.delta, ignore_index=ignore_index
         )
         self.ignore_index = ignore_index
 
@@ -262,6 +264,7 @@ class AsymmetricUnifiedFocalLoss(_Loss):
         if y_pred.shape[1] == 1:
             y_pred = torch.cat([1 - y_pred, y_pred], dim=1)
 
+        # Save original for masking before one-hot conversion
         original_y_true = y_true if self.ignore_index is not None else None
 
         if self.to_onehot_y:
@@ -272,17 +275,23 @@ class AsymmetricUnifiedFocalLoss(_Loss):
         elif y_true.shape[1] == 1 and y_pred.shape[1] == 2:
             y_true = torch.cat([1 - y_true, y_true], dim=1)
 
-        if self.ignore_index is not None:
-            mask = original_y_true == self.ignore_index
-            y_true[mask.expand_as(y_true)] = self.ignore_index
-
         if y_true.shape != y_pred.shape:
             raise ValueError(f"ground truth has different shape ({y_true.shape}) from input ({y_pred.shape})")
         if self.ignore_index is None and torch.max(y_true) > self.num_classes - 1:
             raise ValueError(f"Invalid class index found. Maximum class should be {self.num_classes - 1}")
 
-        asy_focal_loss = self.asy_focal_loss(y_pred, y_true)
-        asy_focal_tversky_loss = self.asy_focal_tversky_loss(y_pred, y_true)
+        mask = create_ignore_mask(original_y_true if original_y_true is not None else y_true, self.ignore_index)
+
+        if mask is not None:
+            mask_expanded = mask.expand_as(y_true)
+            y_pred_masked = y_pred * mask_expanded
+            y_true_masked = y_true * mask_expanded
+        else:
+            y_pred_masked = y_pred
+            y_true_masked = y_true
+
+        asy_focal_loss = self.asy_focal_loss(y_pred_masked, y_true_masked)
+        asy_focal_tversky_loss = self.asy_focal_tversky_loss(y_pred_masked, y_true_masked)
 
         loss: torch.Tensor = self.weight * asy_focal_loss + (1 - self.weight) * asy_focal_tversky_loss
 
