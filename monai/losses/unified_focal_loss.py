@@ -16,9 +16,9 @@ import warnings
 import torch
 from torch.nn.modules.loss import _Loss
 
+from monai.metrics.utils import create_ignore_mask
 from monai.networks import one_hot
 from monai.utils import LossReduction
-from monai.metrics.utils import create_ignore_mask
 
 
 class AsymmetricFocalTverskyLoss(_Loss):
@@ -78,16 +78,19 @@ class AsymmetricFocalTverskyLoss(_Loss):
         mask = create_ignore_mask(original_y_true if original_y_true is not None else y_true, self.ignore_index)
         if mask is not None:
             mask = mask.expand_as(y_true)
-            y_pred = y_pred * mask
-            y_true = y_true * mask
 
         y_pred = torch.clamp(y_pred, self.epsilon, 1.0 - self.epsilon)
         axis = list(range(2, len(y_pred.shape)))
 
         # Calculate true positives (tp), false negatives (fn) and false positives (fp)
-        tp = torch.sum(y_true * y_pred, dim=axis)
-        fn = torch.sum(y_true * (1 - y_pred), dim=axis)
-        fp = torch.sum((1 - y_true) * y_pred, dim=axis)
+        if mask is not None:
+            tp = torch.sum(y_true * y_pred * mask, dim=axis)
+            fn = torch.sum(y_true * (1 - y_pred) * mask, dim=axis)
+            fp = torch.sum((1 - y_true) * y_pred * mask, dim=axis)
+        else:
+            tp = torch.sum(y_true * y_pred, dim=axis)
+            fn = torch.sum(y_true * (1 - y_pred), dim=axis)
+            fp = torch.sum((1 - y_true) * y_pred, dim=axis)
         dice_class = (tp + self.epsilon) / (tp + self.delta * fn + (1 - self.delta) * fp + self.epsilon)
 
         # Calculate losses separately for each class, enhancing both classes

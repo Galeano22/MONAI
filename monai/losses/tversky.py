@@ -18,9 +18,9 @@ import torch
 from torch.nn.modules.loss import _Loss
 
 from monai.losses.utils import compute_tp_fp_fn
+from monai.metrics.utils import create_ignore_mask
 from monai.networks import one_hot
 from monai.utils import LossReduction
-from monai.metrics.utils import create_ignore_mask
 
 
 class TverskyLoss(_Loss):
